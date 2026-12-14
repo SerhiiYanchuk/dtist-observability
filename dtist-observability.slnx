@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+    <File Path="docker-compose.yml" />
+    <File Path="requests.http" />
+  </Folder>
+  <Folder Name="/fluentd/">
+    <File Path="fluentd/Dockerfile" />
+    <File Path="fluentd/conf/fluent.conf" />
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="scripts/generate-traffic.ps1" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/DtistApi/DtistApi.csproj" />
+  </Folder>
+</Solution>

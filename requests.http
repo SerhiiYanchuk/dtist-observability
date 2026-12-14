@@ -1,0 +1,28 @@
+@baseUrl = http://localhost:5080
+
+### List tasks
+GET {{baseUrl}}/api/tasks
+
+### Create task
+POST {{baseUrl}}/api/tasks
+Content-Type: application/json
+
+{ "title": "Check logs in Kibana" }
+
+### Validation error (400 -> Warning)
+POST {{baseUrl}}/api/tasks
+Content-Type: application/json
+
+{ "title": "" }
+
+### Not found (404 -> Warning)
+GET {{baseUrl}}/api/tasks/999
+
+### Delete task
+DELETE {{baseUrl}}/api/tasks/1
+
+### Exception (500 -> Error)
+GET {{baseUrl}}/api/fail
+
+### Health check (filtered out by Fluentd)
+GET {{baseUrl}}/health

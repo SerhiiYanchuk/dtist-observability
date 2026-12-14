@@ -1,0 +1,13 @@
+{
+  "profiles": {
+    "DtistApi": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "api/tasks",
+      "applicationUrl": "http://localhost:5080",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
