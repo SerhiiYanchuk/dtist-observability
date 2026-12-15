@@ -1,0 +1,10 @@
+# Load dashboards from JSON files on startup
+apiVersion: 1
+
+providers:
+  - name: dtist
+    folder: DTIST
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

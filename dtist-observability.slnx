@@ -8,6 +8,13 @@
     <File Path="fluentd/Dockerfile" />
     <File Path="fluentd/conf/fluent.conf" />
   </Folder>
+  <Folder Name="/monitoring/">
+    <File Path="monitoring/docker-compose.yml" />
+    <File Path="monitoring/prometheus/prometheus.yml" />
+    <File Path="monitoring/grafana/provisioning/datasources/prometheus.yml" />
+    <File Path="monitoring/grafana/provisioning/dashboards/dashboards.yml" />
+    <File Path="monitoring/grafana/dashboards/dtist-api.json" />
+  </Folder>
   <Folder Name="/scripts/">
     <File Path="scripts/generate-traffic.ps1" />
   </Folder>

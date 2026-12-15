@@ -18,12 +18,18 @@ public class TaskStore
     {
         var task = new TaskItem(Interlocked.Increment(ref _lastId), title, DateTimeOffset.UtcNow);
         _tasks[task.Id] = task;
+        AppMetrics.TasksCurrent.Set(_tasks.Count);
         return task;
     }
 
     public TaskItem? Get(int id) => _tasks.GetValueOrDefault(id);
 
-    public bool Remove(int id) => _tasks.TryRemove(id, out _);
+    public bool Remove(int id)
+    {
+        var removed = _tasks.TryRemove(id, out _);
+        AppMetrics.TasksCurrent.Set(_tasks.Count);
+        return removed;
+    }
 }
 
 public static class TaskEndpoints
@@ -55,11 +61,14 @@ public static class TaskEndpoints
             if (string.IsNullOrWhiteSpace(request.Title))
             {
                 log.LogWarning("Validation failed: {Reason}", "Title is required");
+                AppMetrics.ValidationErrors.WithLabels("title_required").Inc();
                 return Results.BadRequest(new { error = "Title is required" });
             }
 
             var task = store.Add(request.Title.Trim());
             log.LogInformation("Task {TaskId} created: {Title}", task.Id, task.Title);
+            AppMetrics.TasksCreated.Inc();
+            AppMetrics.TaskTitleLength.Observe(task.Title.Length);
             return Results.Created($"/api/tasks/{task.Id}", task);
         });
 
@@ -71,6 +80,7 @@ public static class TaskEndpoints
                 return Results.NotFound();
             }
             log.LogInformation("Task {TaskId} deleted", id);
+            AppMetrics.TasksDeleted.Inc();
             return Results.NoContent();
         });
     }

@@ -1,0 +1,18 @@
+# Prometheus configuration: what to scrape and how often (pull model)
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Prometheus monitors itself
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # DtistApi running on the host machine (dotnet run / Visual Studio)
+  - job_name: dtist-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:9091"]
+        labels:
+          app: dtist-api
