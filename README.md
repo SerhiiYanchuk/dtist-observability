@@ -17,6 +17,12 @@
 | `monitoring/grafana/` | provisioning: джерело даних Prometheus і дашборд `DtistApi` |
 | `src/DtistApi/` | Web API на .NET 10: Serilog (логи) + prometheus-net (метрики на :9091) |
 | `scripts/generate-traffic.ps1` | генерує запити: успішні, 400, 404, 500 |
+| `src/DtistApi/Dockerfile`, `docker-compose.app.yml` | API в контейнері (для сервера AWS) |
+| `scripts/deploy.sh` | на сервері запускає обидва стеки й API |
+| `scripts/update.sh` | на сервері щохвилини: якщо в `main` новий коміт – `git reset` + `deploy.sh` |
+| `terraform/` | EC2 + Security Group в AWS і деплой проєкту на сервер |
+| `.github/workflows/terraform.yml` | пайплайн Terraform: plan / apply / destroy (вручну) |
+| `.github/workflows/traffic.yml` | генерація трафіку на сервер з GitHub (вручну) |
 | `requests.http` | ручні запити для VS Code / Rider |
 
 ## Запуск застосунку
@@ -82,3 +88,57 @@ docker compose -f monitoring/docker-compose.yml up -d
 | `dtist_task_title_length` | histogram | `AppMetrics.cs` |
 
 Зупинка: `docker compose -f monitoring/docker-compose.yml down` (або `down -v` з видаленням даних).
+
+
+## Розгортання в AWS (Terraform + GitHub Actions)
+
+На одному EC2 (`m7i-flex.large`, 2 vCPU, 8 ГБ RAM, Free Tier eligible, Ubuntu) запускаються обидва стеки й API.
+API працює в контейнері з `network_mode: host`, тому для нього все виглядає так само, як локально:
+логи йдуть на `localhost:8080`, Prometheus збирає `host.docker.internal:9091`.
+
+Pull-модель, як у КП2 (там образ оновлював watchtower):
+
+1. GitHub Actions запускає Terraform: Security Group (порти 22, 5080, 9091, 9090, 3000, 5601 – лише з `allowed_cidrs`) та EC2 з диском 30 ГБ.
+2. При першому завантаженні сервер виконує `user-data.sh.tftpl`: ставить Docker і git, `vm.max_map_count`
+   для Elasticsearch, swap, клонує цей репозиторій у `/opt/dtist-observability` і запускає `scripts/deploy.sh`:
+   `docker compose up` для EFK і моніторингу, потім `docker compose -f docker-compose.app.yml up --build` –
+   Docker на сервері збирає API з `src/DtistApi/Dockerfile` (образ .NET SDK) і запускає його.
+3. systemd-таймер `dtist-update` щохвилини запускає `scripts/update.sh`: новий коміт у `main` → `git reset` + `deploy.sh`.
+   Сервер не перестворюється, дані Elasticsearch / Prometheus / Grafana зберігаються.
+
+### Пайплайн
+
+Налаштування репозиторію (Settings → Secrets and variables → Actions):
+
+| Назва | Тип | Значення |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | secret | ключі IAM-користувача |
+| `ALLOWED_CIDRS` | variable | `["x.x.x.x/32"]` – ваші IP (можна кілька) |
+
+Пайплайн запускається лише вручну: Actions → Terraform → Run workflow → `plan` / `apply` / `destroy`.
+Зміни застосунку після push у `main` сервер підтягує сам (~1 хв), пайплайн для цього не потрібен.
+
+Адреси сторінок – у Summary запуску (`terraform output`). Перший деплой на сервері триває ще 5–10 хв після
+завершення пайплайну. Якщо змінилась IP-адреса, оновити змінну `ALLOWED_CIDRS` і запустити `apply` вручну
+(зміниться лише Security Group).
+
+Хід деплою на сервері (SSH: `terraform output ssh_command`):
+
+```bash
+sudo tail -f /var/log/cloud-init-output.log   # перший запуск
+journalctl -u dtist-update -f                 # оновлення після нових комітів
+```
+
+Генерація трафіку – вручну з GitHub: Actions → Generate traffic → Run workflow (`rounds`, `delay_ms`).
+Пайплайн знаходить сервер за тегом `Name`, тимчасово відкриває порт 5080 для IP раннера, запускає
+`scripts/generate-traffic.ps1` і закриває порт. Або з власного комп'ютера (з кореня репозиторію):
+
+```powershell
+.\scripts\generate-traffic.ps1 -BaseUrl http://<public_ip>:5080 -Rounds 120 -DelayMs 1000
+```
+
+Те саме можна запустити локально: `cd terraform`, `terraform.tfvars` з `terraform.tfvars.example`,
+`terraform init '-backend-config=backend.hcl'`, `terraform apply` (стан спільний – у S3).
+Сервер клонує репозиторій з GitHub, тому зміни мають бути запушені.
+
+Після здачі: Run workflow → `destroy`, щоб сервер не витрачав кредити Free Tier.

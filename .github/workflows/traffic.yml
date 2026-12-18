@@ -1,0 +1,92 @@
+name: Generate traffic
+
+# Runs scripts/generate-traffic.ps1 from a GitHub runner against the server created by terraform.yml.
+# Manual only: Actions -> Generate traffic -> Run workflow
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: 'Rounds (9 requests each)'
+        type: number
+        default: 120
+      delay_ms:
+        description: 'Delay between rounds, ms'
+        type: number
+        default: 1000
+
+permissions:
+  contents: read
+
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_DEFAULT_REGION: eu-north-1          # same as terraform/variables.tf
+  INSTANCE_NAME: dtist-observability      # Name tag of the EC2 instance
+  API_PORT: '5080'
+
+jobs:
+  traffic:
+    name: Send requests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Find the server
+        run: |
+          read -r IP SG <<< "$(aws ec2 describe-instances \
+            --filters "Name=tag:Name,Values=$INSTANCE_NAME" "Name=instance-state-name,Values=running" \
+            --query 'Reservations[0].Instances[0].[PublicIpAddress,SecurityGroups[0].GroupId]' \
+            --output text)"
+          if [ -z "$IP" ] || [ "$IP" = "None" ]; then
+            echo "::error::No running instance '$INSTANCE_NAME'. Run the Terraform workflow with 'apply' first."
+            exit 1
+          fi
+          echo "Server: $IP, security group: $SG"
+          echo "SERVER_IP=$IP" >> "$GITHUB_ENV"
+          echo "SG_ID=$SG" >> "$GITHUB_ENV"
+
+      # The Security Group allows only ALLOWED_CIDRS: open the API port for this runner for the duration of the job
+      - name: Allow runner IP
+        run: |
+          RUNNER_CIDR="$(curl -fsS https://checkip.amazonaws.com)/32"
+          echo "RUNNER_CIDR=$RUNNER_CIDR" >> "$GITHUB_ENV"
+          if aws ec2 authorize-security-group-ingress --group-id "$SG_ID" \
+               --protocol tcp --port "$API_PORT" --cidr "$RUNNER_CIDR" > /dev/null 2>&1; then
+            echo "RULE_ADDED=true" >> "$GITHUB_ENV"   # remove only a rule we added ourselves
+            echo "Temporarily allowed $RUNNER_CIDR on port $API_PORT"
+          else
+            echo "Rule for $RUNNER_CIDR already exists, nothing to add"
+          fi
+
+      - name: Wait for the API
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs "http://$SERVER_IP:$API_PORT/health" > /dev/null; then
+              echo "API is up"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::API http://$SERVER_IP:$API_PORT is not responding (first deploy still running?)"
+          exit 1
+
+      - name: Generate traffic
+        shell: pwsh
+        run: ./scripts/generate-traffic.ps1 -BaseUrl "http://$env:SERVER_IP`:$env:API_PORT" -Rounds ${{ inputs.rounds }} -DelayMs ${{ inputs.delay_ms }}
+
+      - name: Remove runner IP
+        if: always() && env.RULE_ADDED == 'true'
+        run: |
+          aws ec2 revoke-security-group-ingress --group-id "$SG_ID" \
+            --protocol tcp --port "$API_PORT" --cidr "$RUNNER_CIDR" > /dev/null
+          echo "Removed $RUNNER_CIDR from port $API_PORT"
+
+      - name: Summary
+        if: always() && env.SERVER_IP != ''
+        run: |
+          {
+            echo "## Traffic sent to http://$SERVER_IP:$API_PORT"
+            echo "- Grafana: http://$SERVER_IP:3000 (Dashboards → DTIST → DtistApi)"
+            echo "- Kibana: http://$SERVER_IP:5601 (Discover → dtist-logs-*)"
+          } >> "$GITHUB_STEP_SUMMARY"

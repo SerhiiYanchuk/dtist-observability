@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars and fill in (terraform.tfvars is git-ignored)
+# Your public IP + /32, e.g. from https://checkip.amazonaws.com
+# Several entries are allowed: home, university, phone hotspot...
+allowed_cidrs = ["203.0.113.10/32"]
+
+# Optional overrides (defaults in variables.tf)
+# region           = "eu-north-1"
+# instance_type    = "m7i-flex.large"   # or c7i-flex.large (4 GB, tight)
+# volume_size      = 30
+# ubuntu_version   = "26.04"
+# key_name         = "dtist-cicd-web"
+# git_repo_url     = "https://github.com/SerhiiYanchuk/dtist-observability.git"
+# git_branch       = "main"

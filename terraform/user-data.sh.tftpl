@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# First-boot setup, executed by cloud-init as root. Log: /var/log/cloud-init-output.log
+set -euo pipefail
+
+REPO_URL="${repo_url}"
+BRANCH="${branch}"
+DEPLOY_DIR="${deploy_dir}"
+
+echo "==> 1. Installing Docker (with the compose plugin) and git"
+curl -fsSL https://get.docker.com | sh
+apt-get install -y git
+usermod -aG docker ubuntu
+systemctl enable --now docker
+
+echo "==> 2. Kernel setting recommended for Elasticsearch"
+echo "vm.max_map_count=262144" > /etc/sysctl.d/99-elasticsearch.conf
+sysctl --system > /dev/null
+
+echo "==> 3. 2 GB swap as a safety net against out-of-memory"
+if ! swapon --show | grep -q .; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo "/swapfile none swap sw 0 0" >> /etc/fstab
+fi
+
+echo "==> 4. Cloning $REPO_URL ($BRANCH) into $DEPLOY_DIR"
+git clone --branch "$BRANCH" "$REPO_URL" "$DEPLOY_DIR"
+
+echo "==> 5. Auto-update timer: every minute scripts/update.sh pulls new commits and redeploys"
+cat > /etc/systemd/system/dtist-update.service <<EOF
+[Unit]
+Description=Pull new commits of $REPO_URL and redeploy
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DEPLOY_DIR/scripts/update.sh
+EOF
+
+cat > /etc/systemd/system/dtist-update.timer <<EOF
+[Unit]
+Description=Check $REPO_URL for new commits every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+echo "==> 6. First deployment (5-10 min: image downloads + builds)"
+# Even if it fails, the timer below is still enabled: a fixing commit will be deployed
+bash "$DEPLOY_DIR/scripts/deploy.sh" || echo "!! First deployment failed, waiting for a new commit"
+
+systemctl daemon-reload
+systemctl enable --now dtist-update.timer
+
+echo "==> Done"

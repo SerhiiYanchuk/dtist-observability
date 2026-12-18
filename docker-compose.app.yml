@@ -1,0 +1,17 @@
+# DtistApi in a container, for the AWS server (locally it still runs via dotnet run / Visual Studio).
+# network_mode: host makes the container behave exactly like "dotnet run" on the host:
+#   - logs go to Fluentd at localhost:8080 (port published by docker-compose.yml);
+#   - Prometheus scrapes host.docker.internal:9091 (monitoring/prometheus/prometheus.yml),
+# so the EFK and monitoring configs stay unchanged.
+# Run from the repo root: docker compose -f docker-compose.app.yml up -d --build
+name: dtist-app
+
+services:
+  api:
+    build: ./src/DtistApi
+    network_mode: host
+    environment:
+      Urls: http://0.0.0.0:5080                     # listen on all interfaces, not only localhost
+      Fluentd__Url: http://localhost:8080/dtist.api
+      Metrics__Port: "9091"
+    restart: unless-stopped
